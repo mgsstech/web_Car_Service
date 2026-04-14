@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CarAgent — Busca inteligente de veículos</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:#f5f4f0; --surface:#fff; --border:rgba(0,0,0,0.1);
+  --text:#1a1a18; --muted:#6b6b65;
+  --blue:#185FA5; --blue-l:#E6F1FB; --blue-m:#B5D4F4;
+  --green:#27500A; --green-l:#EAF3DE;
+  --amber:#633806; --amber-l:#FAEEDA;
+  --red:#791F1F; --red-l:#FCEBEB;
+  --purple:#3C3489; --purple-l:#EEEDFE;
+  --pink:#72243E; --pink-l:#FBEAF0;
+  --gray:#444441; --gray-l:#F1EFE8;
+  --teal:#0F6E56; --teal-l:#E1F5EE;
+  --r:10px;
+}
+body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); font-size:14px; line-height:1.6; }
+header { background:var(--surface); border-bottom:1px solid var(--border); padding:0 24px; display:flex; align-items:center; gap:10px; height:56px; position:sticky; top:0; z-index:10; }
+.logo { font-size:17px; font-weight:600; color:var(--blue); letter-spacing:-.3px; }
+.logo span { color:var(--muted); font-weight:400; }
+.badge { font-size:11px; padding:2px 8px; background:var(--blue-l); color:var(--blue); border-radius:20px; }
+main { max-width:1140px; margin:0 auto; padding:20px; display:grid; grid-template-columns:280px 1fr; gap:18px; align-items:start; }
+
+/* ── SIDEBAR ── */
+.sidebar { background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:16px; position:sticky; top:72px; }
+.sb-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:13px; }
+.sb-top h2 { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); }
+.btn-limpar { font-size:11px; color:var(--blue); background:none; border:none; cursor:pointer; padding:0; }
+.btn-limpar:hover { text-decoration:underline; }
+.campo { margin-bottom:10px; }
+.campo label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
+.campo label .opt { font-size:10px; color:#bbb; margin-left:3px; }
+.campo input, .campo select {
+  width:100%; padding:7px 10px; border:1px solid var(--border); border-radius:7px;
+  font-size:13px; background:var(--surface); color:var(--text); outline:none;
+  appearance:none; -webkit-appearance:none; transition:border-color .15s;
+}
+.campo select {
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236b6b65'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 10px center; padding-right:26px;
+}
+.campo input:focus, .campo select:focus { border-color:var(--blue); box-shadow:0 0 0 3px var(--blue-l); }
+.campo select:disabled { opacity:.35; cursor:not-allowed; }
+.l2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.divider { height:1px; background:var(--border); margin:11px 0; }
+.sec-label { font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); margin-bottom:7px; }
+.plataformas { display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:10px; }
+.plt-btn { padding:5px 4px; font-size:11px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--muted); cursor:pointer; text-align:center; transition:all .15s; user-select:none; }
+.plt-btn.ativo { background:var(--blue-l); color:var(--blue); border-color:var(--blue-m); font-weight:500; }
+.toggle-mock { display:flex; align-items:center; gap:8px; padding:7px 9px; background:var(--amber-l); border-radius:7px; margin-bottom:10px; font-size:12px; color:var(--amber); cursor:pointer; user-select:none; }
+.toggle-mock input { width:auto; cursor:pointer; }
+.btn-buscar { width:100%; padding:10px; background:var(--blue); color:#fff; border:none; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; transition:opacity .15s,transform .1s; }
+.btn-buscar:hover { opacity:.9; }
+.btn-buscar:active { transform:scale(.98); }
+.btn-buscar:disabled { opacity:.45; cursor:not-allowed; }
+
+/* ── RESULTADOS ── */
+.area { min-height:300px; }
+.vazio { background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:52px 24px; text-align:center; color:var(--muted); }
+.vazio .ico { font-size:32px; margin-bottom:10px; }
+.vazio p { font-size:13px; }
+.loading { background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:44px; text-align:center; color:var(--muted); }
+.spinner { width:28px; height:28px; border:2.5px solid var(--border); border-top-color:var(--blue); border-radius:50%; animation:spin .75s linear infinite; margin:0 auto 12px; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+.chips { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px; }
+.chip { display:flex; align-items:center; gap:4px; font-size:11px; padding:3px 8px; background:var(--blue-l); color:var(--blue); border-radius:20px; border:1px solid var(--blue-m); }
+.chip-x { cursor:pointer; font-size:13px; opacity:.7; line-height:1; }
+.chip-x:hover { opacity:1; }
+
+/* ── BARRA FIPE — varia por cenário ── */
+.fipe-bar { border-radius:var(--r); padding:14px 16px; margin-bottom:12px; }
+.fipe-bar.modo-fixo { background:var(--blue-l); border:1px solid var(--blue-m); }
+.fipe-bar.modo-multiplo { background:var(--teal-l); border:1px solid #9FE1CB; }
+.fipe-bar.modo-sem { background:var(--amber-l); border:1px solid #FAC775; }
+.fipe-row { display:flex; align-items:flex-start; gap:20px; flex-wrap:wrap; }
+.fipe-col-main {}
+.fipe-modo-tag { font-size:11px; font-weight:500; padding:2px 8px; border-radius:20px; margin-bottom:6px; display:inline-block; }
+.fipe-bar.modo-fixo .fipe-modo-tag { background:var(--blue-m); color:var(--blue); }
+.fipe-bar.modo-multiplo .fipe-modo-tag { background:#9FE1CB; color:var(--teal); }
+.fipe-bar.modo-sem .fipe-modo-tag { background:#FAC775; color:var(--amber); }
+.fipe-titulo { font-size:12px; color:var(--muted); margin-bottom:2px; }
+.fipe-valor-fixo { font-size:22px; font-weight:700; color:var(--blue); }
+.fipe-multiplos { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+.fipe-item { font-size:12px; padding:3px 10px; background:rgba(255,255,255,.7); border:1px solid rgba(0,0,0,.08); border-radius:20px; color:var(--text); }
+.fipe-item strong { color:var(--teal); }
+.fipe-sem-msg { font-size:13px; color:var(--amber); }
+.fipe-ref { font-size:11px; color:var(--muted); margin-left:auto; padding-top:2px; }
+.plat-badges { display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; }
+.plat-badge { font-size:11px; padding:2px 7px; background:rgba(255,255,255,.6); border:1px solid rgba(0,0,0,.08); border-radius:20px; color:var(--muted); }
+
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:14px; }
+.stat { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:9px 12px; }
+.stat-val { font-size:19px; font-weight:700; }
+.stat-lbl { font-size:11px; color:var(--muted); margin-top:1px; }
+
+.secao { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); border-bottom:1px solid var(--border); padding-bottom:5px; margin-bottom:9px; margin-top:16px; }
+.secao:first-of-type { margin-top:0; }
+
+.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:13px; display:grid; grid-template-columns:48px 1fr auto; gap:11px; align-items:start; margin-bottom:9px; transition:border-color .15s,box-shadow .15s; }
+.card:hover { border-color:var(--blue-m); box-shadow:0 2px 10px rgba(0,0,0,.06); }
+.score { width:48px; height:48px; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; flex-shrink:0; }
+.score .n { font-size:16px; font-weight:700; line-height:1; }
+.score .p { font-size:9px; opacity:.7; }
+.sc-g { background:var(--green-l); color:var(--green); }
+.sc-a { background:var(--amber-l); color:var(--amber); }
+.sc-r { background:var(--red-l); color:var(--red); }
+.card-titulo { font-size:13px; font-weight:600; margin-bottom:2px; }
+.card-just { font-size:12px; color:var(--muted); margin-bottom:6px; }
+.tags { display:flex; gap:4px; flex-wrap:wrap; }
+.tag { font-size:11px; padding:2px 7px; border-radius:20px; }
+.t-km     { background:var(--gray-l);   color:var(--gray); }
+.t-ano    { background:var(--blue-l);   color:var(--blue); }
+.t-cambio { background:var(--purple-l); color:var(--purple); }
+.t-cor    { background:var(--pink-l);   color:var(--pink); }
+.t-local  { background:var(--green-l);  color:var(--green); }
+.t-plat   { background:var(--gray-l);   color:var(--gray); }
+.t-fipe-ok { background:var(--teal-l);  color:var(--teal); }
+.t-fipe-no { background:var(--amber-l); color:var(--amber); }
+
+.card-preco { text-align:right; flex-shrink:0; min-width:110px; }
+.preco-a { font-size:15px; font-weight:700; white-space:nowrap; }
+.preco-f { font-size:11px; color:var(--muted); margin-top:1px; }
+.margem { display:inline-block; margin-top:4px; font-size:11px; font-weight:600; padding:2px 7px; border-radius:20px; }
+.m-pos { background:var(--green-l); color:var(--green); }
+.m-neu { background:var(--amber-l); color:var(--amber); }
+.m-neg { background:var(--red-l);   color:var(--red); }
+.m-nd  { background:var(--gray-l);  color:var(--gray); font-style:italic; }
+.btn-ver { display:block; margin-top:5px; font-size:11px; padding:3px 7px; background:var(--blue-l); color:var(--blue); border-radius:6px; text-align:center; text-decoration:none; }
+.btn-ver:hover { background:var(--blue-m); }
+.erro { background:var(--red-l); border:1px solid rgba(121,31,31,.2); border-radius:var(--r); padding:14px; color:var(--red); font-size:13px; }
+
+@media(max-width:760px){
+  main { grid-template-columns:1fr; }
+  .sidebar { position:static; }
+  .card { grid-template-columns:48px 1fr; }
+  .card-preco { display:none; }
+  .stats { grid-template-columns:repeat(2,1fr); }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">CarAgent <span>busca inteligente</span></div>
+  <span class="badge">MVP · v1.2</span>
+</header>
+
+<main>
+  <aside class="sidebar">
+    <div class="sb-top">
+      <h2>Filtros</h2>
+      <button class="btn-limpar" onclick="limpar()">Limpar tudo</button>
+    </div>
+
+    <div class="campo">
+      <label>1. Marca <span class="opt">opcional</span></label>
+      <select id="marca" onchange="onMarca()">
+        <option value="">Todas as marcas</option>
+        <option>Chevrolet</option><option>Fiat</option><option>Ford</option>
+        <option>Honda</option><option>Hyundai</option><option>Jeep</option>
+        <option>Nissan</option><option>Renault</option><option>Toyota</option>
+        <option>Volkswagen</option>
+      </select>
+    </div>
+    <div class="campo">
+      <label>2. Modelo <span class="opt">opcional</span></label>
+      <select id="modelo" onchange="onModelo()" disabled>
+        <option value="">Todos os modelos</option>
+      </select>
+    </div>
+    <div class="campo">
+      <label>3. Versão <span class="opt">opcional</span></label>
+      <select id="versao" disabled>
+        <option value="">Todas as versões</option>
+      </select>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="campo l2">
+      <div><label>4. Ano de</label><input type="number" id="ano_min" placeholder="2018" min="2000" max="2025"></div>
+      <div><label>Ano até</label><input type="number" id="ano_max" placeholder="2025" min="2000" max="2025"></div>
+    </div>
+    <div class="campo l2">
+      <div><label>5. Preço de (R$)</label><input type="number" id="preco_min" placeholder="0"></div>
+      <div><label>Preço até (R$)</label><input type="number" id="preco_max" placeholder="200000"></div>
+    </div>
+    <div class="campo">
+      <label>6. Km até</label>
+      <input type="number" id="km_max" placeholder="150000" step="5000">
+    </div>
+    <div class="campo l2">
+      <div>
+        <label>7. Câmbio</label>
+        <select id="cambio">
+          <option value="">Todos</option>
+          <option>Manual</option><option>Automático</option>
+          <option>CVT</option><option>Automatizado</option>
+        </select>
+      </div>
+      <div>
+        <label>8. Cor</label>
+        <select id="cor">
+          <option value="">Todas</option>
+          <option>Branco</option><option>Preto</option><option>Prata</option>
+          <option>Cinza</option><option>Vermelho</option><option>Azul</option>
+          <option>Branco Pérola</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="sec-label">Plataformas</div>
+    <div class="plataformas">
+      <div class="plt-btn ativo" data-plt="webmotors"    onclick="togglePlat(this)">Webmotors</div>
+      <div class="plt-btn ativo" data-plt="olx"          onclick="togglePlat(this)">OLX Autos</div>
+      <div class="plt-btn ativo" data-plt="icarros"      onclick="togglePlat(this)">iCarros</div>
+      <div class="plt-btn ativo" data-plt="mercadolivre" onclick="togglePlat(this)">MercadoLivre</div>
+    </div>
+
+    <div class="campo">
+      <label>Margem mínima abaixo da FIPE (%)</label>
+      <input type="number" id="margem_min" value="5" min="0" max="50" step="1">
+    </div>
+    <label class="toggle-mock">
+      <input type="checkbox" id="usar_mock" checked>
+      Usar dados de demonstração
+    </label>
+    <button class="btn-buscar" id="btn" onclick="buscar()">Buscar oportunidades</button>
+  </aside>
+
+  <section class="area" id="resultados">
+    <div class="vazio">
+      <div class="ico">🔍</div>
+      <p>Configure os filtros e clique em <strong>Buscar oportunidades</strong><br>
+      <span style="font-size:12px;color:#bbb">Todos os filtros são opcionais</span></p>
+    </div>
+  </section>
+</main>
+
+<script>
+const CATALOGO = {
+  Hyundai:{HB20:{v:['Sense 1.0','Comfort 1.0','Vision 1.0 Turbo','Evolution Turbo AT','Platinum Turbo AT'],f:58400},Creta:{v:['Smart 1.0 Turbo','Comfort 1.0 Turbo','Prestige AT','Limited AT'],f:112800}},
+  Chevrolet:{Onix:{v:['Joy 1.0','LT 1.0 Turbo','Premier AT','RS AT'],f:72600},Tracker:{v:['LT 1.0 Turbo','Premier AT','Midnight AT'],f:115200}},
+  Volkswagen:{Polo:{v:['MPI 1.0','Comfort TSI','Track TSI AT','Highline TSI AT'],f:82400},'T-Cross':{v:['Sense TSI','Comfortline AT','Highline AT'],f:128600}},
+  Fiat:{Argo:{v:['Drive 1.0','Drive 1.3','Trekking AT','Precision AT'],f:64200},Cronos:{v:['Drive 1.3','Drive AT','Precision AT'],f:68900}},
+  Toyota:{Corolla:{v:['GLi 2.0','XEi CVT','Altis Premium CVT','Altis Hybrid'],f:148000},Hilux:{v:['SR Diesel AT','SRV Diesel AT','SRX Diesel AT'],f:298000}},
+  Honda:{Civic:{v:['LX 2.0','EX 1.5T CVT','Sport CVT','Touring CVT'],f:138400},HRV:{v:['LX 1.5','EX CVT','Touring CVT'],f:142800}},
+  Jeep:{Renegade:{v:['Sport 1.3','Longitude AT','Limited AT','Trailhawk 4x4 AT'],f:118600},Compass:{v:['Sport 1.3','Longitude AT','Limited 4x4 AT','Trailhawk 4x4 AT'],f:188400}},
+  Ford:{Ranger:{v:['XL Diesel','XLS Diesel AT','XLT Diesel AT','Limited Diesel AT'],f:224000}},
+  Renault:{Kwid:{v:['Zen 1.0','Intense 1.0','Outsider 1.0'],f:52800},Sandero:{v:['Life 1.0','Zen 1.0','Stepway CVT'],f:68400}},
+  Nissan:{Kicks:{v:['S 1.6','SV AT','Advance Turbo AT','Exclusive Turbo AT'],f:118200}},
+};
+
+// FIPE por modelo — usada no mock de busca livre
+const FIPE_POR_MODELO = {
+  HB20:58400, Onix:72600, Polo:82400, Civic:138400, Renegade:118600,
+  Creta:112800, Tracker:115200, Corolla:148000, Compass:188400,
+  Argo:64200, Cronos:68900, Hilux:298000, HRV:142800, Ranger:224000,
+  Kicks:118200, Kwid:52800, Sandero:68400,
+};
+
+const MOCK_BASE = {
+  HB20:[
+    {t:'HB20 Sense 1.0 2022',p:44900,km:38000,ano:2022,cambio:'Manual',cor:'Branco',local:'São Paulo/SP',f:14,plt:'Webmotors'},
+    {t:'HB20 Comfort 1.0 Turbo 2023',p:51800,km:18500,ano:2023,cambio:'Manual',cor:'Prata',local:'Campinas/SP',f:16,plt:'Webmotors'},
+    {t:'HB20 Evolution Turbo AT 2022',p:52100,km:27000,ano:2022,cambio:'Automático',cor:'Preto',local:'São Paulo/SP',f:15,plt:'OLX Autos'},
+    {t:'HB20 Vision 1.0 Turbo 2021',p:46700,km:44000,ano:2021,cambio:'Manual',cor:'Vermelho',local:'Osasco/SP',f:13,plt:'iCarros'},
+    {t:'HB20 Comfort 1.0 2020',p:38500,km:74000,ano:2020,cambio:'Manual',cor:'Cinza',local:'Santo André/SP',f:9,plt:'OLX Autos'},
+    {t:'HB20 Platinum Turbo AT 2023',p:57200,km:9000,ano:2023,cambio:'Automático',cor:'Branco Pérola',local:'São Paulo/SP',f:18,plt:'MercadoLivre'},
+    {t:'HB20 Sense 1.0 2019',p:34800,km:96000,ano:2019,cambio:'Manual',cor:'Azul',local:'Guarulhos/SP',f:7,plt:'iCarros'},
+  ],
+  Onix:[
+    {t:'Onix LT 1.0 Turbo 2022',p:62400,km:31000,ano:2022,cambio:'Manual',cor:'Branco',local:'São Paulo/SP',f:13,plt:'Webmotors'},
+    {t:'Onix Premier AT 2023',p:84200,km:14000,ano:2023,cambio:'Automático',cor:'Preto',local:'Campinas/SP',f:17,plt:'MercadoLivre'},
+    {t:'Onix Joy 1.0 2020',p:48900,km:68000,ano:2020,cambio:'Manual',cor:'Prata',local:'São Paulo/SP',f:8,plt:'OLX Autos'},
+  ],
+  Polo:[
+    {t:'Polo Comfort TSI 2022',p:74800,km:29000,ano:2022,cambio:'Manual',cor:'Cinza',local:'São Paulo/SP',f:14,plt:'Webmotors'},
+    {t:'Polo Highline TSI AT 2023',p:94600,km:11000,ano:2023,cambio:'Automático',cor:'Preto',local:'São Paulo/SP',f:16,plt:'MercadoLivre'},
+    {t:'Polo Track TSI AT 2021',p:68200,km:48000,ano:2021,cambio:'Automático',cor:'Branco',local:'Guarulhos/SP',f:11,plt:'iCarros'},
+  ],
+  Civic:[
+    {t:'Civic EX 1.5T CVT 2022',p:128000,km:24000,ano:2022,cambio:'CVT',cor:'Prata',local:'São Paulo/SP',f:15,plt:'Webmotors'},
+    {t:'Civic Sport CVT 2021',p:118000,km:41000,ano:2021,cambio:'CVT',cor:'Azul',local:'Campinas/SP',f:13,plt:'iCarros'},
+  ],
+  Renegade:[
+    {t:'Renegade Longitude AT 2022',p:104000,km:33000,ano:2022,cambio:'Automático',cor:'Branco',local:'São Paulo/SP',f:14,plt:'Webmotors'},
+    {t:'Renegade Sport 1.3 2021',p:88000,km:52000,ano:2021,cambio:'Manual',cor:'Cinza',local:'São Paulo/SP',f:10,plt:'OLX Autos'},
+  ],
+};
+
+// ── CASCATA ──
+function onMarca() {
+  const marca = document.getElementById('marca').value;
+  const sm=document.getElementById('modelo'), sv=document.getElementById('versao');
+  sm.innerHTML='<option value="">Todos os modelos</option>';
+  sv.innerHTML='<option value="">Todas as versões</option>';
+  sm.disabled=!marca; sv.disabled=true;
+  if(!marca) return;
+  Object.keys(CATALOGO[marca]||{}).forEach(m=>{ const o=document.createElement('option'); o.value=m; o.textContent=m; sm.appendChild(o); });
+}
+function onModelo() {
+  const marca=document.getElementById('marca').value, modelo=document.getElementById('modelo').value;
+  const sv=document.getElementById('versao');
+  sv.innerHTML='<option value="">Todas as versões</option>'; sv.disabled=!modelo;
+  if(!marca||!modelo) return;
+  (CATALOGO[marca]?.[modelo]?.v||[]).forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=v; sv.appendChild(o); });
+}
+function togglePlat(el) {
+  el.classList.toggle('ativo');
+  if(!document.querySelectorAll('.plt-btn.ativo').length) el.classList.add('ativo');
+}
+function getPlats() { return [...document.querySelectorAll('.plt-btn.ativo')].map(e=>e.dataset.plt); }
+function limpar() {
+  ['marca','modelo','versao','cambio','cor'].forEach(id=>{ const e=document.getElementById(id); e.value=''; if(id==='modelo'||id==='versao') e.disabled=true; });
+  ['ano_min','ano_max','preco_min','preco_max','km_max'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('margem_min').value='5';
+  document.querySelectorAll('.plt-btn').forEach(e=>e.classList.add('ativo'));
+  document.getElementById('resultados').innerHTML=`<div class="vazio"><div class="ico">🔍</div><p>Configure os filtros e clique em <strong>Buscar oportunidades</strong></p></div>`;
+}
+
+// ── HELPERS ──
+const fmtR$ = v => 'R$\u00a0'+Math.round(v).toLocaleString('pt-BR');
+const fmtKm = v => v?v.toLocaleString('pt-BR')+' km':'Km n/i';
+const scCls = s => s>=70?'sc-g':s>=50?'sc-a':'sc-r';
+const mCls  = m => m==null?'m-nd':m>=10?'m-pos':m>=0?'m-neu':'m-neg';
+const mTxt  = m => m==null?'FIPE n/d':m>=0?`-${m.toFixed(1)}% FIPE`:`+${Math.abs(m).toFixed(1)}% FIPE`;
+
+function extrairModelo(titulo) {
+  const t=titulo.toUpperCase();
+  for(const [k,v] of Object.entries(FIPE_POR_MODELO)) { if(t.includes(k.toUpperCase())) return k; }
+  return null;
+}
+function calcScore(preco,km,fotos,ano,fipe) {
+  const margem = fipe ? (fipe-preco)/fipe*100 : null;
+  let sf = margem==null?20:margem>=25?40:margem>=20?36:margem>=15?30:margem>=10?22:margem>=5?14:6;
+  let sq=0;
+  sq+=fotos>=15?12:fotos>=10?9:fotos>=7?6:3;
+  sq+=km<=30000?13:km<=60000?10:km<=100000?6:km<=150000?2:0;
+  sq+=7;
+  const idade=2025-(ano||2020);
+  const sc=(idade<=2?15:idade<=4?12:idade<=6?8:4)+10;
+  return {score:Math.round(sf+sq+sc), margem};
+}
+
+// ── BUSCA ──
+async function buscar() {
+  const marca   = document.getElementById('marca').value;
+  const modelo  = document.getElementById('modelo').value;
+  const versao  = document.getElementById('versao').value;
+  const anoMin  = parseInt(document.getElementById('ano_min').value)||null;
+  const anoMax  = parseInt(document.getElementById('ano_max').value)||null;
+  const precoMin= parseFloat(document.getElementById('preco_min').value)||null;
+  const precoMax= parseFloat(document.getElementById('preco_max').value)||null;
+  const kmMax   = parseFloat(document.getElementById('km_max').value)||null;
+  const cambio  = document.getElementById('cambio').value;
+  const cor     = document.getElementById('cor').value;
+  const margem  = parseFloat(document.getElementById('margem_min').value)||5;
+  const mock    = document.getElementById('usar_mock').checked;
+  const plats   = getPlats();
+
+  const btn=document.getElementById('btn');
+  btn.disabled=true; btn.textContent='Buscando...';
+  document.getElementById('resultados').innerHTML=
+    '<div class="loading"><div class="spinner"></div><p>Buscando em '+plats.length+' plataformas e consultando FIPE...</p></div>';
+  await new Promise(r=>setTimeout(r,900));
+
+  if(!mock) {
+    const payload={marca:marca||null,modelo:modelo||null,versao:versao||null,
+      ano_min:anoMin,ano_max:anoMax,preco_min:precoMin,preco_max:precoMax,
+      km_max:kmMax||null,cambio:cambio||null,cor:cor||null,
+      margem_minima:margem,plataformas:plats,limite:10,usar_mock:false};
+    try {
+      const r=await fetch('/api/buscar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      if(!r.ok) throw new Error((await r.json()).detail||'Erro na busca');
+      renderResultados(await r.json());
+    } catch(e) {
+      document.getElementById('resultados').innerHTML=`<div class="erro">Erro: ${e.message}</div>`;
+    } finally { btn.disabled=false; btn.textContent='Buscar oportunidades'; }
+    return;
+  }
+
+  // ── MOCK ──
+  const platNomes=plats.map(p=>({webmotors:'Webmotors',olx:'OLX Autos',icarros:'iCarros',mercadolivre:'MercadoLivre'}[p]));
+  const chave=Object.keys(MOCK_BASE).find(k=>(modelo||'').includes(k));
+  let lista=chave?[...MOCK_BASE[chave]]:Object.values(MOCK_BASE).flat();
+
+  lista=lista.filter(a=>platNomes.includes(a.plt));
+  if(anoMin)   lista=lista.filter(a=>a.ano>=anoMin);
+  if(anoMax)   lista=lista.filter(a=>a.ano<=anoMax);
+  if(precoMin) lista=lista.filter(a=>a.p>=precoMin);
+  if(precoMax) lista=lista.filter(a=>a.p<=precoMax);
+  if(kmMax)    lista=lista.filter(a=>a.km<=kmMax);
+  if(cambio)   lista=lista.filter(a=>a.cambio===cambio);
+  if(cor)      lista=lista.filter(a=>a.cor===cor);
+  if(versao)   lista=lista.filter(a=>a.t.toLowerCase().includes(versao.split(' ')[0].toLowerCase()));
+
+  // Modos FIPE
+  const modoFixo = !!modelo;
+  const fipeFixa = modoFixo ? (CATALOGO[marca]?.[modelo]?.f||null) : null;
+
+  // Coleta FIPEs por modelo para busca livre
+  const fipesMulti = {};
+  if(!modoFixo) {
+    lista.forEach(a=>{ const m=extrairModelo(a.t); if(m&&FIPE_POR_MODELO[m]) fipesMulti[m]=FIPE_POR_MODELO[m]; });
+  }
+
+  const processados=lista.map(a=>{
+    let fipeAnuncio=null, fipeFonte='nao_encontrada';
+    if(modoFixo && fipeFixa) { fipeAnuncio=fipeFixa; fipeFonte='modelo_selecionado'; }
+    else { const m=extrairModelo(a.t); if(m&&FIPE_POR_MODELO[m]){ fipeAnuncio=FIPE_POR_MODELO[m]; fipeFonte='titulo_anuncio'; } }
+
+    const {score,margem:m}=calcScore(a.p,a.km,a.f,a.ano,fipeAnuncio);
+    if(fipeFonte!=='nao_encontrada' && m!=null && m<margem) return null;
+    const cl=score>=70?'Oportunidade forte':score>=50?'Vale negociar':score>=35?'Abaixo do ideal':'Evitar';
+    let just=[];
+    if(m!=null&&fipeFonte!=='nao_encontrada') just.push(m>=5?`${m.toFixed(1)}% abaixo da FIPE`:`próximo da FIPE`);
+    else just.push('FIPE não identificada · score por qualidade');
+    if(a.km<=40000) just.push(`km baixo`); else if(a.km>100000) just.push(`km alto`);
+    just.push(a.cambio); just.push(a.cor); just.push(a.local);
+    return {titulo:a.t,preco:a.p,preco_str:fmtR$(a.p),km:a.km,ano:a.ano,cambio:a.cambio,cor:a.cor,
+      local:a.local,link:'#',qtd_fotos:a.f,plataforma:a.plt,
+      valor_fipe:fipeAnuncio,fipe_fonte:fipeFonte,
+      score,margem_pct:m,classificacao:cl,justificativa:just.join(' · '),detalhes_score:{}};
+  }).filter(Boolean).sort((a,b)=>b.score-a.score);
+
+  // Monta fipes_encontradas para exibição
+  const fipesEncontradas=Object.entries(fipesMulti).map(([m,v])=>({modelo:m,valor:v,valor_str:fmtR$(v),mes_referencia:'abril/2025'}));
+  const porPlat={};
+  processados.forEach(a=>{porPlat[a.plataforma]=(porPlat[a.plataforma]||0)+1;});
+
+  renderResultados({
+    busca:[marca,modelo,versao].filter(Boolean).join(' ')||'Busca livre',
+    modo_fipe: modoFixo?'modelo_fixo':fipesEncontradas.length?'por_anuncio':'sem_fipe',
+    fipe_referencia: modoFixo&&fipeFixa?{modelo:modelo,valor:fipeFixa,valor_str:fmtR$(fipeFixa),mes_referencia:'abril/2025'}:null,
+    fipes_encontradas: fipesEncontradas,
+    plataformas_consultadas:plats,
+    total_anuncios_encontrados:lista.length,
+    total_aprovados:processados.length,
+    resultados:processados,
+    _porPlat:porPlat
+  });
+  btn.disabled=false; btn.textContent='Buscar oportunidades';
+}
+
+// ── RENDER ──
+function renderResultados(data) {
+  const area=document.getElementById('resultados');
+  const marca=document.getElementById('marca').value, modelo=document.getElementById('modelo').value,
+        versao=document.getElementById('versao').value, anoMin=document.getElementById('ano_min').value,
+        anoMax=document.getElementById('ano_max').value, precoMin=document.getElementById('preco_min').value,
+        precoMax=document.getElementById('preco_max').value, kmMax=document.getElementById('km_max').value,
+        cambio=document.getElementById('cambio').value, cor=document.getElementById('cor').value;
+
+  const chips=[];
+  if(marca)             chips.push({l:`Marca: ${marca}`,rm:'marca'});
+  if(modelo)            chips.push({l:`Modelo: ${modelo}`,rm:'modelo'});
+  if(versao)            chips.push({l:`Versão: ${versao}`,rm:'versao'});
+  if(anoMin||anoMax)    chips.push({l:`Ano: ${anoMin||'*'}–${anoMax||'*'}`,rm:'ano'});
+  if(precoMin||precoMax)chips.push({l:`Preço: ${precoMin?fmtR$(precoMin):'*'}–${precoMax?fmtR$(precoMax):'*'}`,rm:'preco'});
+  if(kmMax)             chips.push({l:`Km até ${Number(kmMax).toLocaleString('pt-BR')}`,rm:'km_max'});
+  if(cambio)            chips.push({l:`Câmbio: ${cambio}`,rm:'cambio'});
+  if(cor)               chips.push({l:`Cor: ${cor}`,rm:'cor'});
+
+  const grupos={};
+  data.resultados.forEach(a=>{if(!grupos[a.classificacao])grupos[a.classificacao]=[];grupos[a.classificacao].push(a);});
+  const forte=(grupos['Oportunidade forte']||[]).length;
+  const melhor=data.resultados.filter(a=>a.margem_pct!=null).length
+    ? Math.max(...data.resultados.filter(a=>a.margem_pct!=null).map(a=>a.margem_pct)) : null;
+  const porPlat=data._porPlat||{};
+  if(!Object.keys(porPlat).length) data.resultados.forEach(a=>{porPlat[a.plataforma]=(porPlat[a.plataforma]||0)+1;});
+
+  let html='';
+  if(chips.length)
+    html+='<div class="chips">'+chips.map(c=>`<span class="chip">${c.l}<span class="chip-x" onclick="removerFiltro('${c.rm}')">×</span></span>`).join('')+'</div>';
+
+  // ── BARRA FIPE — varia por modo ──
+  if(data.modo_fipe==='modelo_fixo' && data.fipe_referencia) {
+    const f=data.fipe_referencia;
+    html+=`<div class="fipe-bar modo-fixo">
+      <div class="fipe-row">
+        <div class="fipe-col-main">
+          <span class="fipe-modo-tag">FIPE exata · ${f.modelo}</span>
+          <div class="fipe-titulo">Valor de referência</div>
+          <div class="fipe-valor-fixo">${f.valor_str}</div>
+        </div>
+        <div class="fipe-ref">${f.mes_referencia}</div>
+      </div>
+    </div>`;
+  } else if(data.modo_fipe==='por_anuncio' && data.fipes_encontradas.length) {
+    html+=`<div class="fipe-bar modo-multiplo">
+      <span class="fipe-modo-tag">FIPE calculada por anúncio</span>
+      <div style="font-size:12px;color:var(--teal);margin-bottom:6px">Cada anúncio usa o valor FIPE do seu próprio modelo</div>
+      <div class="fipe-multiplos">
+        ${data.fipes_encontradas.map(f=>`<span class="fipe-item"><strong>${f.modelo}</strong> ${f.valor_str}</span>`).join('')}
+      </div>
+    </div>`;
+  } else {
+    html+=`<div class="fipe-bar modo-sem">
+      <span class="fipe-modo-tag">Sem referência FIPE</span>
+      <div class="fipe-sem-msg">Modelos dos anúncios não identificados. Score calculado por qualidade e quilometragem.</div>
+    </div>`;
+  }
+
+  // ── STATS ──
+  html+=`<div class="stats">
+    <div class="stat"><div class="stat-val">${data.total_aprovados}</div><div class="stat-lbl">Oportunidades</div></div>
+    <div class="stat"><div class="stat-val">${forte}</div><div class="stat-lbl">Score forte (≥70)</div></div>
+    <div class="stat"><div class="stat-val">${melhor!=null?melhor.toFixed(1)+'%':'—'}</div><div class="stat-lbl">Melhor margem</div></div>
+    <div class="stat">
+      <div class="stat-val">${data.plataformas_consultadas.length}</div>
+      <div class="stat-lbl">Plataformas</div>
+      <div class="plat-badges" style="margin-top:4px">${Object.entries(porPlat).map(([p,n])=>`<span class="plat-badge">${p.split(' ')[0]}: ${n}</span>`).join('')}</div>
+    </div>
+  </div>`;
+
+  if(!data.resultados.length) {
+    html+=`<div class="vazio"><div class="ico">😕</div><p>Nenhum resultado com esses filtros.<br>Tente ampliar os critérios ou reduzir a margem mínima.</p></div>`;
+  } else {
+    ['Oportunidade forte','Vale negociar','Abaixo do ideal','Evitar'].forEach(g=>{
+      if(!grupos[g]) return;
+      html+=`<div class="secao">${g} (${grupos[g].length})</div>`;
+      grupos[g].forEach(a=>{
+        const fipeTag = a.fipe_fonte==='modelo_selecionado'
+          ? `<span class="tag t-fipe-ok">FIPE modelo</span>`
+          : a.fipe_fonte==='titulo_anuncio'
+          ? `<span class="tag t-fipe-ok">FIPE ${extrairModelo(a.titulo)||''}</span>`
+          : `<span class="tag t-fipe-no">Sem FIPE</span>`;
+        html+=`
+          <div class="card">
+            <div class="score ${scCls(a.score)}"><div class="n">${Math.round(a.score)}</div><div class="p">pts</div></div>
+            <div>
+              <div class="card-titulo">${a.titulo}</div>
+              <div class="card-just">${a.justificativa}</div>
+              <div class="tags">
+                ${a.km?`<span class="tag t-km">${fmtKm(a.km)}</span>`:''}
+                ${a.ano?`<span class="tag t-ano">${a.ano}</span>`:''}
+                ${a.cambio?`<span class="tag t-cambio">${a.cambio}</span>`:''}
+                ${a.cor?`<span class="tag t-cor">${a.cor}</span>`:''}
+                ${a.local?`<span class="tag t-local">${a.local}</span>`:''}
+                <span class="tag t-plat">${a.plataforma}</span>
+                ${fipeTag}
+              </div>
+            </div>
+            <div class="card-preco">
+              <div class="preco-a">${fmtR$(a.preco)}</div>
+              ${a.valor_fipe?`<div class="preco-f">FIPE ${fmtR$(a.valor_fipe)}</div>`:'<div class="preco-f">FIPE não identificada</div>'}
+              <span class="margem ${mCls(a.margem_pct)}">${mTxt(a.margem_pct)}</span>
+              <a class="btn-ver" href="${a.link}" target="_blank" rel="noopener">Ver anúncio ↗</a>
+            </div>
+          </div>`;
+      });
+    });
+  }
+  area.innerHTML=html;
+}
+
+function removerFiltro(id) {
+  if(id==='ano'){document.getElementById('ano_min').value='';document.getElementById('ano_max').value='';}
+  else if(id==='preco'){document.getElementById('preco_min').value='';document.getElementById('preco_max').value='';}
+  else{document.getElementById(id).value='';if(id==='marca')onMarca();if(id==='modelo')onModelo();}
+  buscar();
+}
+</script>
+</body>
+</html>
